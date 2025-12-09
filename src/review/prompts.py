@@ -35,4 +35,6 @@ REVIEW_USER_PROMPT_TEMPLATE = """
 
 ## Code Changes ({filename})
 ```diff
-{diff}
+{code_changes}
+```
+"""

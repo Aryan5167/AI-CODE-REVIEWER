@@ -8,13 +8,23 @@ async def process_code_review(request: ReviewRequest, db: AsyncSession) -> Revie
     # using factroy method to delegate the creation of the LLM client
     llm = get_llm_client()
     
-    # 2. Analyze Code
-    raw_response = await llm.analyze_code(request.content, "python")
+    # 1. Prepare Metadata (In the future, fetch this from DB/GitHub)
+    metadata = {
+        "filename": request.filename,
+        "title": "Manual Test PR",
+        "description": "User submitted code via API"
+    }
     
-    # 3. Parse Data
+    # 2. Prefer Diff if available, else Content
+    target_content = request.diff if request.diff else request.content
+
+    # 3. Call LLM
+    raw_response = await llm.analyze_fragment(target_content, metadata)
+    
+    # 4. Process Response
     comments = [ReviewComment(**c) for c in raw_response.get("comments", [])]
     
-    # 4. Save to DB
+    # 5. Save to DB
     # We create a dummy PR record to link these logs to
     pr = await crud.get_or_create_pr(db, repo_id=1, pr_number=request.pr_id, commit_hash="stub_hash")
     
