@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str | None = None
     OPENAI_API_KEY: str | None = None
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+    # GitHub Webhook
+    WEBHOOK_SECRET: str | None = None
+    GITHUB_TOKEN: str
 
     class Config:
         env_file = ".env"
