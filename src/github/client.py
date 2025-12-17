@@ -1,55 +1,64 @@
+# src/github/client.py
 import httpx
+import asyncio
 from src.config import settings
 
 class GitHubClient:
     def __init__(self):
-        self.headers = {
-            "Authorization": f"Bearer {settings.GITHUB_TOKEN}",
-            "Accept": "application/vnd.github.v3+json"
-        }
         self.base_url = "https://api.github.com"
+        self.client = httpx.AsyncClient(
+            headers={
+                "Authorization": f"Bearer {settings.GITHUB_TOKEN}",
+                "Accept": "application/vnd.github.v3+json",
+            },
+            timeout=20,
+        )
+
+    async def _request_with_retry(self, method: str, url: str, **kwargs):
+        retries = 3
+        backoff = 1
+
+        for _ in range(retries):
+            resp = await self.client.request(method, url, **kwargs)
+
+            if resp.status_code < 400:
+                return resp
+
+            if resp.status_code in (403, 429):
+                retry_after = int(resp.headers.get("Retry-After", backoff))
+                print(f"⏳ GitHub rate-limited. Retrying in {retry_after}s")
+                await asyncio.sleep(retry_after)
+                backoff *= 2
+                continue
+
+            resp.raise_for_status()
+
+        raise RuntimeError("GitHub API failed after retries")
 
     async def get_pr_files(self, owner: str, repo: str, pr_number: int):
-        """
-        Fetches the list of files changed in a PR.
-        Returns a list of dicts containing 'filename', 'raw_url', 'patch' (diff).
-        """
         url = f"{self.base_url}/repos/{owner}/{repo}/pulls/{pr_number}/files"
-        
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, headers=self.headers)
-            response.raise_for_status()
-            return response.json()
+        return (await self._request_with_retry("GET", url)).json()
 
     async def get_file_content(self, raw_url: str):
-        """
-        Fetches the raw content of a file (needed for AST).
-        GitHub redirects from github.com/.../raw/... to raw.githubusercontent.com/...
-        so we need to follow redirects.
-        """
-        async with httpx.AsyncClient(follow_redirects=True) as client:
-            response = await client.get(raw_url, headers=self.headers)
-            response.raise_for_status()
-            return response.text
+        return (await self._request_with_retry("GET", raw_url, follow_redirects=True)).text
 
-    async def post_comment(self, owner: str, repo: str, pr_number: int, body: str, commit_id: str, path: str, line: int):
-        """
-        Posts a review comment to a specific line in a PR.
-        """
+    async def post_comment(
+        self,
+        owner: str,
+        repo: str,
+        pr_number: int,
+        body: str,
+        commit_id: str,
+        path: str,
+        line: int,
+    ):
         url = f"{self.base_url}/repos/{owner}/{repo}/pulls/{pr_number}/comments"
-        
         payload = {
             "body": body,
-            "commit_id": commit_id,  # We need the Latest Commit SHA
+            "commit_id": commit_id,
             "path": path,
             "line": line,
-            "side": "RIGHT" # "RIGHT" means the new code (the addition)
+            "side": "RIGHT",
         }
-        
-        async with httpx.AsyncClient() as client:
-            response = await client.post(url, headers=self.headers, json=payload)
-            # We don't raise error for 422 (e.g., commenting on a line that didn't change), just log it
-            if response.status_code not in [200, 201]:
-                print(f"⚠️ Failed to post comment on {path}:{line}. GitHub said: {response.text}")
-            else:
-                print(f"✅ Posted comment on {path}:{line}")        
+
+        await self._request_with_retry("POST", url, json=payload)
