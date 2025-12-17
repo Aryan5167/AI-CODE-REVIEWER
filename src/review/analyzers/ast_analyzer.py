@@ -3,7 +3,10 @@ from typing import List, Dict, Any
 from src.review.schemas import ReviewComment
 from src.review.analyzers.base import BaseAnalyzer
 
-class ASTAnalyzer(BaseAnalyzer):
+class ASTAnalyzer():
+    name = "static_analysis"
+    is_blocking = True
+    
     async def analyze(self, content: str, metadata: Dict[str, Any]) -> List[ReviewComment]:
         filename = metadata.get("filename", "")
         

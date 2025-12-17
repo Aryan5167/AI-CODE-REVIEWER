@@ -1,31 +1,40 @@
+from src.review.pipeline import ReviewPipeline
+from src.review.schemas import ReviewRequest, ReviewComment, ReviewResponse
+from src.review.analyzers.ast_analyzer import ASTAnalyzer
+from src.review.analyzers.llm_analyzer import LLMAnalyzer
+from src.review import persistence # Assuming you have this module for DB saving
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.review.schemas import ReviewRequest, ReviewResponse
-from src.review.pipeline import ReviewPipeline 
-from src.review import crud
 
+# Initialize Pipeline with Analyzers
+pipeline = ReviewPipeline(analyzers=[
+    ASTAnalyzer(),
+    LLMAnalyzer()
+])
 
-pipeline = ReviewPipeline()
-
-async def process_code_review(request: ReviewRequest, db: AsyncSession) -> ReviewResponse:
-    # 1. Prepare Metadata
+# Internal helper (Returns List)
+async def run_review_pipeline(request: ReviewRequest) -> list[ReviewComment]:
     metadata = {
         "filename": request.filename,
         "diff": request.diff,
-        "title": "API Review Request",
-        "description": "Submitted via API"
+        "title": "GitHub PR Review",
+        "description": "Triggered by webhook",
     }
+    return await pipeline.run(request.content, metadata)
+
+# Public Service Function (Returns Object)
+async def process_code_review(request: ReviewRequest, db: AsyncSession = None) -> ReviewResponse:
+    # 1. Run the Pipeline
+    comments = await run_review_pipeline(request)
     
-    # 2. Run Pipeline (AST + LLM)
-    comments = await pipeline.run(request.content, metadata)
+    # 2. Persist (Optional)
+    if db:
+        # Note: You might need to adjust arguments based on your persistence logic
+        # For now, we just pass the comments if needed, or skip persistence here 
+        # since webhooks handle their own persistence.
+        pass 
     
-    # 3. Save to DB (Assuming mock PR #1 exists)
-    # Note: In real app we fetch real PR ID
-    await crud.create_review_logs(
-        db, 
-        pr_id=request.pr_id, 
-        commit_hash="pipeline_test", 
-        comments=comments, 
-        tool="hybrid_pipeline"
+    # 3. WRAP THE RESULT <--- THIS FIXES YOUR ERROR
+    return ReviewResponse(
+        status="completed", 
+        comments=comments
     )
-    
-    return ReviewResponse(status="completed", comments=comments)

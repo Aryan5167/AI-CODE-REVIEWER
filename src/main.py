@@ -4,6 +4,7 @@ from src.database import engine, Base
 from src.models import ReviewLog, Repository, PullRequest # Must import so Base registers them
 from src.config import settings
 from src.review.router import router as review_router
+from src.github.router import router as github_router
 # If you have the router ready, import it. If not, comment this line out for now.
 # from src.review.router import router as review_router 
 
@@ -27,6 +28,7 @@ app = FastAPI(
 
 # Add this line before the health check
 app.include_router(review_router, prefix="/api/v1/review", tags=["Review"])
+app.include_router(github_router, prefix="/api/v1/github", tags=["GitHub"])
 
 @app.get("/health")
 def health_check():
