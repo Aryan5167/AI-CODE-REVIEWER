@@ -101,3 +101,4 @@ celerybeat.pid
 *.tmp
 *.temp
 .python-version
+CLAUDE.md

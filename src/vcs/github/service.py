@@ -1,0 +1,87 @@
+from src.vcs.base import PRInfo
+from src.vcs.github.client import GitHubClient
+from src.vcs.github.app import GitHubAppAuth
+from src.review.service import run_review_pipeline
+from src.review.persistence import persist_review_results
+from src.review.schemas import ReviewRequest
+from src.review import crud as review_crud
+from src.database import AsyncSessionLocal
+from src.config import settings
+
+
+async def get_github_client(owner: str, repo: str) -> GitHubClient:
+    """
+    Create a GitHubClient with the appropriate token.
+    Uses GitHub App installation tokens if configured, falls back to PAT.
+    """
+    if settings.GITHUB_APP_ID and settings.GITHUB_APP_PRIVATE_KEY_PATH:
+        app_auth = GitHubAppAuth()
+        installation_id = await app_auth.get_installation_id_for_repo(owner, repo)
+        token = await app_auth.get_installation_token(installation_id)
+    else:
+        # Fallback to PAT for development
+        token = settings.GITHUB_TOKEN
+    return GitHubClient(token=token)
+
+
+async def process_pr_event(pr_info: PRInfo):
+    """Process a GitHub PR event using platform-agnostic data."""
+    client = await get_github_client(pr_info.owner, pr_info.repo_name)
+
+    try:
+        async with AsyncSessionLocal() as db:
+            # Idempotency check
+            pr_record = await review_crud.get_or_create_pr(
+                db=db,
+                repo_id=pr_info.repo_id,
+                pr_number=pr_info.number,
+            )
+
+            if pr_record.last_commit_hash == pr_info.head_sha:
+                print(f"[GitHub] Commit already reviewed. Skipping PR #{pr_info.number}.")
+                return
+
+            files = await client.get_pr_files(pr_info.owner, pr_info.repo_name, pr_info.number)
+
+            for f in files:
+                if f.status == "removed":
+                    continue
+
+                content = ""
+                if f.raw_url:
+                    content = await client.get_file_content(f.raw_url)
+
+                request = ReviewRequest(
+                    pr_id=pr_info.number,
+                    filename=f.filename,
+                    content=content,
+                    diff=f.patch,
+                )
+
+                comments = await run_review_pipeline(request)
+
+                await persist_review_results(
+                    db=db,
+                    repo_id=pr_info.repo_id,
+                    pr_number=pr_info.number,
+                    commit_hash=pr_info.head_sha,
+                    filename=f.filename,
+                    comments=comments,
+                )
+
+                for c in comments:
+                    await client.post_inline_comment(
+                        owner=pr_info.owner,
+                        repo=pr_info.repo_name,
+                        pr_number=pr_info.number,
+                        body=f"**[{c.severity.upper()}]** {c.text}",
+                        commit_id=pr_info.head_sha,
+                        path=f.filename,
+                        line=c.line,
+                    )
+
+            # Update state after all files processed
+            pr_record.last_commit_hash = pr_info.head_sha
+            await db.commit()
+    finally:
+        await client.close()

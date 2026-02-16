@@ -26,10 +26,10 @@ async def get_or_create_pr(
     if not repo:
         repo = Repository(
             id=repo_id,
-            github_repo_id=repo_id,
+            platform="github",
+            platform_repo_id=repo_id,
             name="stub-repo",
             owner="dev",
-            installation_id=999
         )
         db.add(repo)
 
