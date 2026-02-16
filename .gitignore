@@ -94,6 +94,12 @@ ehthumbs.db
 Thumbs.db
 Desktop.ini
 
+# Docker
+docker-compose.override.yml
+
+# GitHub App private key (CRITICAL - never commit)
+*.pem
+
 # Project Specific
 celerybeat-schedule
 celerybeat.pid
