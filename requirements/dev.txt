@@ -4,4 +4,7 @@ sqlalchemy
 greenlet
 pydantic-settings
 openai
-
+httpx
+aiosqlite
+PyJWT
+cryptography
