@@ -8,3 +8,6 @@ httpx
 aiosqlite
 PyJWT
 cryptography
+asyncpg
+pgvector
+alembic

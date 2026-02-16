@@ -4,15 +4,22 @@ from src.config import settings
 
 DATABASE_URL = settings.DATABASE_URL
 
-engine = create_async_engine(
-    DATABASE_URL,
-    echo=False,
-    pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20,
-)
+# SQLite doesn't support pool_size/max_overflow
+is_sqlite = DATABASE_URL.startswith("sqlite")
 
-# Create the Session Factory
+engine_kwargs = {
+    "echo": False,
+}
+
+if not is_sqlite:
+    engine_kwargs.update({
+        "pool_pre_ping": True,
+        "pool_size": 10,
+        "max_overflow": 20,
+    })
+
+engine = create_async_engine(DATABASE_URL, **engine_kwargs)
+
 AsyncSessionLocal = sessionmaker(
     bind=engine,
     class_=AsyncSession,
@@ -23,7 +30,7 @@ AsyncSessionLocal = sessionmaker(
 
 Base = declarative_base()
 
-# Dependency to get DB session in endpoints
+
 async def get_db():
     async with AsyncSessionLocal() as session:
         try:

@@ -1,6 +1,7 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Text, BigInteger, DateTime, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Text, BigInteger, DateTime, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from pgvector.sqlalchemy import Vector
 from src.database import Base
 
 
@@ -62,3 +63,31 @@ class ReviewLog(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     pr = relationship("PullRequest", back_populates="reviews")
+
+
+class CodeChunk(Base):
+    """Stores indexed code chunks with embeddings for RAG retrieval."""
+    __tablename__ = "code_chunks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    repo_id = Column(Integer, ForeignKey("repositories.id"), nullable=False)
+    file_path = Column(String, nullable=False)
+    chunk_name = Column(String)          # function/class name
+    node_type = Column(String)           # function, class, method, module
+    language = Column(String)
+    line_start = Column(Integer)
+    line_end = Column(Integer)
+    content = Column(Text, nullable=False)
+    content_hash = Column(String(64), nullable=False)  # SHA-256 for incremental indexing
+    embedding = Column(Vector(1024))     # pgvector column
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_chunk_repo_file", "repo_id", "file_path"),
+        Index("ix_chunk_repo_lang", "repo_id", "language"),
+        Index("ix_chunk_content_hash", "content_hash"),
+    )
+
+    repo = relationship("Repository")

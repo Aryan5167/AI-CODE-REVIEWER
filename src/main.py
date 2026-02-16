@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from sqlalchemy import text
 from src.database import engine, Base
-from src.models import ReviewLog, Repository, PullRequest  # Must import so Base registers them
+from src.models import ReviewLog, Repository, PullRequest, CodeChunk  # Must import so Base registers them
+from src.database import is_sqlite
 from src.config import settings
 from src.review.router import router as review_router
 from src.vcs.router import router as webhook_router
@@ -12,6 +14,8 @@ from src.github.router import router as github_router  # Legacy, kept for backwa
 async def lifespan(app: FastAPI):
     print("Starting up... Creating database tables...")
     async with engine.begin() as conn:
+        if not is_sqlite:
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
     yield
     print("Shutting down... Closing database connection...")
