@@ -18,6 +18,7 @@ class GroqClient(LLMProvider):
             title=metadata.get("title", "Unknown PR"),
             description=metadata.get("description", "No description provided"),
             filename=metadata.get("filename", "unknown.py"),
+            rag_context=metadata.get("rag_context", ""),
             code_changes=content
         )
 

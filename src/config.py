@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # GitHub Webhook
     WEBHOOK_SECRET: str | None = None
 
+    # Embeddings
+    EMBEDDING_PROVIDER: str = "ollama"  # ollama, openai, voyage
+    VOYAGE_API_KEY: str | None = None
+
     # GitLab
     GITLAB_APP_ID: str | None = None
     GITLAB_APP_SECRET: str | None = None

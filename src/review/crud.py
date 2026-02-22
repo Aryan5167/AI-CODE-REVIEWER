@@ -3,10 +3,44 @@ from sqlalchemy.future import select
 from src.models import ReviewLog, PullRequest, Repository
 from src.review.schemas import ReviewComment
 
+async def get_or_create_repo(
+    db: AsyncSession,
+    platform: str,
+    platform_repo_id: int,
+    name: str,
+    owner: str,
+) -> Repository:
+    """
+    Look up a repo by (platform, platform_repo_id). Create if it doesn't exist.
+    Returns the Repository with the correct auto-incremented DB id.
+    """
+    stmt = select(Repository).where(
+        Repository.platform == platform,
+        Repository.platform_repo_id == platform_repo_id,
+    )
+    result = await db.execute(stmt)
+    repo = result.scalars().first()
+
+    if repo:
+        return repo
+
+    repo = Repository(
+        platform=platform,
+        platform_repo_id=platform_repo_id,
+        name=name,
+        owner=owner,
+    )
+    db.add(repo)
+    await db.commit()
+    await db.refresh(repo)
+    return repo
+
+
 async def get_or_create_pr(
     db: AsyncSession,
     repo_id: int,
-    pr_number: int
+    pr_number: int,
+    title: str = "",
 ) -> PullRequest:
     stmt = select(PullRequest).where(
         PullRequest.repo_id == repo_id,
@@ -18,25 +52,10 @@ async def get_or_create_pr(
     if pr:
         return pr
 
-    # DEV ONLY: ensure repo exists
-    repo_stmt = select(Repository).where(Repository.id == repo_id)
-    repo_result = await db.execute(repo_stmt)
-    repo = repo_result.scalars().first()
-
-    if not repo:
-        repo = Repository(
-            id=repo_id,
-            platform="github",
-            platform_repo_id=repo_id,
-            name="stub-repo",
-            owner="dev",
-        )
-        db.add(repo)
-
     pr = PullRequest(
         repo_id=repo_id,
         pr_number=pr_number,
-        title="Stub PR"
+        title=title,
     )
     db.add(pr)
     await db.commit()
