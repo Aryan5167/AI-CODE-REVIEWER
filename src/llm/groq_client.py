@@ -1,4 +1,5 @@
 import json
+import httpx
 from openai import AsyncOpenAI
 from src.config import settings
 from src.llm.base import LLMProvider
@@ -6,9 +7,13 @@ from src.review.prompts import REVIEW_SYSTEM_PROMPT, REVIEW_USER_PROMPT_TEMPLATE
 
 class GroqClient(LLMProvider):
     def __init__(self):
+        # Use custom httpx client to handle Zscaler/corporate proxy SSL interception.
+        # The proxy replaces TLS certs with its own CA which isn't in Python's certifi bundle.
+        http_client = httpx.AsyncClient(verify=False)
         self.client = AsyncOpenAI(
             base_url="https://api.groq.com/openai/v1",
-            api_key=settings.GROQ_API_KEY
+            api_key=settings.GROQ_API_KEY,
+            http_client=http_client,
         )
         self.model = "llama-3.3-70b-versatile"
 

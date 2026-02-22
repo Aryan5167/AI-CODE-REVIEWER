@@ -54,13 +54,24 @@ async def process_pr_event(pr_info: PRInfo):
 
             files = await client.get_pr_files(pr_info.owner, pr_info.repo_name, pr_info.number)
 
+            # Fetch existing comments to avoid duplicates across commits
+            existing_comments = await client.get_pr_review_comments(
+                pr_info.owner, pr_info.repo_name, pr_info.number
+            )
+            # Build a set of (path, line, body) for dedup
+            posted = {(c["path"], c.get("line"), c["body"]) for c in existing_comments}
+
             for f in files:
                 if f.status == "removed":
                     continue
 
                 content = ""
-                if f.raw_url:
-                    content = await client.get_file_content(f.raw_url)
+                try:
+                    content = await client.get_file_content_by_path(
+                        pr_info.owner, pr_info.repo_name, f.filename, ref=pr_info.head_sha
+                    )
+                except Exception as e:
+                    print(f"[GitHub] Could not fetch content for {f.filename}: {e}")
 
                 request = ReviewRequest(
                     pr_id=pr_info.number,
@@ -82,15 +93,21 @@ async def process_pr_event(pr_info: PRInfo):
                 )
 
                 for c in comments:
+                    body = f"**[{c.severity.upper()}]** {c.text}"
+                    key = (f.filename, c.line, body)
+                    if key in posted:
+                        print(f"[GitHub] Skipping duplicate comment on {f.filename}:{c.line}")
+                        continue
                     await client.post_inline_comment(
                         owner=pr_info.owner,
                         repo=pr_info.repo_name,
                         pr_number=pr_info.number,
-                        body=f"**[{c.severity.upper()}]** {c.text}",
+                        body=body,
                         commit_id=pr_info.head_sha,
                         path=f.filename,
                         line=c.line,
                     )
+                    posted.add(key)
 
             # Update state after all files processed
             pr_record.last_commit_hash = pr_info.head_sha

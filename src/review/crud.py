@@ -12,18 +12,48 @@ async def get_or_create_repo(
 ) -> Repository:
     """
     Look up a repo by (platform, platform_repo_id). Create if it doesn't exist.
-    Returns the Repository with the correct auto-incremented DB id.
+
+    RECONCILIATION LOGIC:
+    When a repo is registered via /register, it gets platform_repo_id=0
+    because we don't know the real ID yet. When the first webhook arrives,
+    it has the real platform_repo_id (e.g. 1108788448 from GitHub).
+
+    So the lookup order is:
+    1. Try exact match: (platform, platform_repo_id)
+    2. Fallback: match by (platform, owner, name) — catches pre-registered repos
+       If found, update platform_repo_id to the real one
+    3. If neither match, create a new record
     """
+    # Step 1: Exact match by platform + platform_repo_id
+    if platform_repo_id != 0:
+        stmt = select(Repository).where(
+            Repository.platform == platform,
+            Repository.platform_repo_id == platform_repo_id,
+        )
+        result = await db.execute(stmt)
+        repo = result.scalars().first()
+        if repo:
+            return repo
+
+    # Step 2: Fallback — match by (platform, owner, name)
+    # This catches repos registered via /register with platform_repo_id=0
     stmt = select(Repository).where(
         Repository.platform == platform,
-        Repository.platform_repo_id == platform_repo_id,
+        Repository.owner == owner,
+        Repository.name == name,
     )
     result = await db.execute(stmt)
     repo = result.scalars().first()
 
     if repo:
+        # Reconcile: update the platform_repo_id if we now know the real one
+        if platform_repo_id != 0 and repo.platform_repo_id != platform_repo_id:
+            repo.platform_repo_id = platform_repo_id
+            await db.commit()
+            await db.refresh(repo)
         return repo
 
+    # Step 3: No match at all — create new
     repo = Repository(
         platform=platform,
         platform_repo_id=platform_repo_id,

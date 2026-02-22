@@ -108,3 +108,4 @@ celerybeat.pid
 *.temp
 .python-version
 CLAUDE.md
+DEVELOPMENT_LOG.md
