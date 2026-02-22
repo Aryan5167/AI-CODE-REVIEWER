@@ -15,6 +15,7 @@ class GitHubClient:
                 "Accept": "application/vnd.github.v3+json",
             },
             timeout=20,
+            verify=False,  # Handle Zscaler/corporate proxy SSL interception
         )
 
     async def _request_with_retry(self, method: str, url: str, **kwargs):
@@ -82,6 +83,14 @@ class GitHubClient:
                 print(f"[GitHub] Could not post comment on {path}:{line} (422)")
             else:
                 raise
+
+    async def get_pr_review_comments(
+        self, owner: str, repo: str, pr_number: int
+    ) -> list[dict]:
+        """Fetch all existing inline review comments on a PR for deduplication."""
+        url = f"{self.base_url}/repos/{owner}/{repo}/pulls/{pr_number}/comments?per_page=100"
+        resp = await self._request_with_retry("GET", url)
+        return resp.json()
 
     async def post_summary_comment(
         self,

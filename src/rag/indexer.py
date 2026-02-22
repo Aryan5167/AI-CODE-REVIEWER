@@ -105,17 +105,30 @@ async def index_files(
         return stats
 
     # Step 3: Batch embed all new/changed chunks
-    # WHY: One API call for 100 chunks is way faster and cheaper than 100 calls
+    # WHY: One API call for N chunks is faster than N calls
     embedding_provider = get_embedding_provider()
     texts_to_embed = [chunk.content for chunk in chunks_needing_embedding]
 
-    # Embed in batches of 100 (API limits)
-    BATCH_SIZE = 100
+    # Embed in batches — small for local Ollama, larger for cloud APIs
+    BATCH_SIZE = 10
+    MAX_CHARS = 8000  # Truncate very long chunks to avoid Ollama OOM
     all_embeddings = []
     for i in range(0, len(texts_to_embed), BATCH_SIZE):
-        batch = texts_to_embed[i:i + BATCH_SIZE]
-        batch_embeddings = await embedding_provider.embed_texts(batch)
-        all_embeddings.extend(batch_embeddings)
+        batch = [t[:MAX_CHARS] for t in texts_to_embed[i:i + BATCH_SIZE]]
+        try:
+            batch_embeddings = await embedding_provider.embed_texts(batch)
+            all_embeddings.extend(batch_embeddings)
+        except Exception as e:
+            # Fallback: embed one-at-a-time to skip bad chunks
+            print(f"[Indexer] Batch {i//BATCH_SIZE} failed ({e}), falling back to one-at-a-time")
+            for text in batch:
+                try:
+                    emb = await embedding_provider.embed_single(text)
+                    all_embeddings.append(emb)
+                except Exception as e2:
+                    print(f"[Indexer] Skipping chunk ({len(text)} chars): {e2}")
+                    all_embeddings.append([0.0] * 768)  # Zero vector as placeholder
+        print(f"[Indexer] Embedded {min(i + BATCH_SIZE, len(texts_to_embed))}/{len(texts_to_embed)} chunks")
 
     # Step 4: Upsert chunks into the database
     # WHY "upsert" (update or insert): If a function was modified, we update

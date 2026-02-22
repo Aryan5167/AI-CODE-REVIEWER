@@ -79,7 +79,7 @@ class CodeChunk(Base):
     line_end = Column(Integer)
     content = Column(Text, nullable=False)
     content_hash = Column(String(64), nullable=False)  # SHA-256 for incremental indexing
-    embedding = Column(Vector(1024))     # pgvector column
+    embedding = Column(Vector(768))      # pgvector column (nomic-embed-text = 768 dims)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

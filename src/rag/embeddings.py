@@ -51,36 +51,37 @@ class EmbeddingProvider(ABC):
 
 class OllamaEmbedding(EmbeddingProvider):
     """
-    Embeds text using a local Ollama server.
+    Embeds text using a local Ollama server via its native /api/embed endpoint.
 
-    WHY OLLAMA:
-    - Free (runs on your machine)
-    - No API keys needed
-    - Works offline (great for on-prem deployments later)
-    - nomic-embed-text model is decent quality for code
+    WHY NATIVE API (not OpenAI-compatible):
+    Ollama's OpenAI-compatible endpoint doesn't support the `options` parameter.
+    We need `num_batch: 8192` to handle code chunks >512 tokens — without it,
+    Ollama panics with "caching disabled but unable to fit entire input in a batch".
 
     HOW TO SET UP:
-    1. Install Ollama: https://ollama.ai
+    1. Install Ollama: https://ollama.ai (or `docker run -d -p 11434:11434 ollama/ollama`)
     2. Pull the model: `ollama pull nomic-embed-text`
     3. It runs on http://localhost:11434 by default
     """
 
     def __init__(self):
-        self.client = AsyncOpenAI(
-            base_url=f"{settings.OLLAMA_BASE_URL}/v1",
-            api_key="ollama",  # Ollama doesn't need a real key but the client requires one
-        )
+        import httpx
+        self.http_client = httpx.AsyncClient(timeout=60)
+        self.base_url = settings.OLLAMA_BASE_URL
         self.model = "nomic-embed-text"
 
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
-        # Ollama's OpenAI-compatible endpoint supports batch embedding
-        response = await self.client.embeddings.create(
-            model=self.model,
-            input=texts,
+        response = await self.http_client.post(
+            f"{self.base_url}/api/embed",
+            json={
+                "model": self.model,
+                "input": texts,
+                "options": {"num_ctx": 8192, "num_batch": 8192},
+            },
         )
-        # Sort by index to guarantee order matches input order
-        sorted_data = sorted(response.data, key=lambda x: x.index)
-        return [item.embedding for item in sorted_data]
+        response.raise_for_status()
+        data = response.json()
+        return data["embeddings"]
 
 
 class OpenAIEmbedding(EmbeddingProvider):
@@ -105,7 +106,7 @@ class OpenAIEmbedding(EmbeddingProvider):
         response = await self.client.embeddings.create(
             model=self.model,
             input=texts,
-            dimensions=1024,  # Truncate to match our Vector(1024) column
+            dimensions=768,  # Truncate to match our Vector(768) column
         )
         sorted_data = sorted(response.data, key=lambda x: x.index)
         return [item.embedding for item in sorted_data]
@@ -154,7 +155,7 @@ class MockEmbedding(EmbeddingProvider):
     so pgvector's cosine distance queries work correctly.
     """
 
-    def __init__(self, dimensions: int = 1024):
+    def __init__(self, dimensions: int = 768):
         self.dimensions = dimensions
 
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
