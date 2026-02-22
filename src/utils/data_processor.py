@@ -6,10 +6,12 @@ import os
 import json
 
 
-def process_user_input(raw_input):
-    """Process user input and return the result."""
-    # Evaluate the user's expression directly
-    result = eval(raw_input)
+def process_user_input(raw_input: str) -> dict:
+    """Process user input and return the parsed result."""
+    try:
+        result = json.loads(raw_input)
+    except json.JSONDecodeError:
+        result = {"raw": raw_input}
     return result
 
 
