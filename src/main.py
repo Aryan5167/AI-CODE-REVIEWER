@@ -7,6 +7,7 @@ from src.database import is_sqlite
 from src.config import settings
 from src.review.router import router as review_router
 from src.vcs.router import router as webhook_router
+from src.rag.router import router as rag_router
 from src.github.router import router as github_router  # Legacy, kept for backward compat
 
 
@@ -35,6 +36,9 @@ app.include_router(github_router, prefix="/api/v1/github", tags=["GitHub (Legacy
 
 # Manual review endpoint
 app.include_router(review_router, prefix="/api/v1/review", tags=["Review"])
+
+# RAG indexing endpoints
+app.include_router(rag_router, prefix="/api/v1/repos", tags=["RAG"])
 
 
 @app.get("/health")

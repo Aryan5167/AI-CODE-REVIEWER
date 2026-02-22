@@ -26,12 +26,18 @@ Your task is to review the provided code changes (diffs) for substantive issues.
    - Do NOT comment on formatting/style (AST handles that).
    - If no issues, return {"comments": []}.
    - Be concise and actionable.
+   - If repository context is provided, use it to ground your review.
+     Reference context by number (e.g., "Based on [1], ...").
+   - Do NOT suggest changes that contradict existing patterns shown in the context.
+   - If you are unsure about a suggestion, do not make it.
 """
 
 REVIEW_USER_PROMPT_TEMPLATE = """
 ## Context
 **PR Title:** {title}
 **PR Description:** {description}
+
+{rag_context}
 
 ## Code Changes ({filename})
 ```diff

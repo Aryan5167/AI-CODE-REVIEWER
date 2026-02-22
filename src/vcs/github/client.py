@@ -93,5 +93,46 @@ class GitHubClient:
         url = f"{self.base_url}/repos/{owner}/{repo}/issues/{pr_number}/comments"
         await self._request_with_retry("POST", url, json={"body": body})
 
+    async def get_repo_tree(self, owner: str, repo: str, branch: str = "main") -> List[dict]:
+        """
+        Fetch the full file tree for a repo using GitHub's Git Trees API.
+
+        Returns a list of dicts like: [{"path": "src/main.py", "url": "https://..."}]
+        Only returns blobs (files), not trees (directories).
+
+        WHY THIS APPROACH:
+        The Git Trees API with recursive=1 returns the entire repo structure
+        in a single API call. Without this, you'd need to walk directories
+        one by one (N API calls for N directories). For a repo with 100 files
+        across 20 directories, that's 1 call vs 20.
+        """
+        url = f"{self.base_url}/repos/{owner}/{repo}/git/trees/{branch}?recursive=1"
+        resp = await self._request_with_retry("GET", url)
+        data = resp.json()
+
+        return [
+            {"path": item["path"], "url": item["url"]}
+            for item in data.get("tree", [])
+            if item["type"] == "blob"  # Only files, not directories
+        ]
+
+    async def get_file_content_by_path(
+        self, owner: str, repo: str, path: str, ref: str = "main"
+    ) -> str:
+        """
+        Fetch a file's content by its path in the repo.
+
+        Uses the Contents API which returns base64-encoded content.
+        For files under 1MB, this is simpler than using the raw_url approach.
+        """
+        import base64
+        url = f"{self.base_url}/repos/{owner}/{repo}/contents/{path}?ref={ref}"
+        resp = await self._request_with_retry("GET", url)
+        data = resp.json()
+
+        if data.get("encoding") == "base64":
+            return base64.b64decode(data["content"]).decode("utf-8")
+        return data.get("content", "")
+
     async def close(self):
         await self.client.aclose()

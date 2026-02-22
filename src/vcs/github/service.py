@@ -30,11 +30,22 @@ async def process_pr_event(pr_info: PRInfo):
 
     try:
         async with AsyncSessionLocal() as db:
-            # Idempotency check
+            # Step 1: Resolve the repo — maps GitHub's ID to our DB ID
+            repo = await review_crud.get_or_create_repo(
+                db=db,
+                platform=pr_info.platform,
+                platform_repo_id=pr_info.repo_id,
+                name=pr_info.repo_name,
+                owner=pr_info.owner,
+            )
+            db_repo_id = repo.id  # Our auto-incremented DB primary key
+
+            # Step 2: Idempotency check
             pr_record = await review_crud.get_or_create_pr(
                 db=db,
-                repo_id=pr_info.repo_id,
+                repo_id=db_repo_id,
                 pr_number=pr_info.number,
+                title=pr_info.title,
             )
 
             if pr_record.last_commit_hash == pr_info.head_sha:
@@ -58,11 +69,12 @@ async def process_pr_event(pr_info: PRInfo):
                     diff=f.patch,
                 )
 
-                comments = await run_review_pipeline(request)
+                # Pass db_repo_id so RAGAnalyzer can retrieve codebase context
+                comments = await run_review_pipeline(request, repo_id=db_repo_id)
 
                 await persist_review_results(
                     db=db,
-                    repo_id=pr_info.repo_id,
+                    repo_id=db_repo_id,
                     pr_number=pr_info.number,
                     commit_hash=pr_info.head_sha,
                     filename=f.filename,
