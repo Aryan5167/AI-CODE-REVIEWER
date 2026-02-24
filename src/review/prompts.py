@@ -30,12 +30,23 @@ Your task is to review the provided code changes (diffs) for substantive issues.
      Reference context by number (e.g., "Based on [1], ...").
    - Do NOT suggest changes that contradict existing patterns shown in the context.
    - If you are unsure about a suggestion, do not make it.
+   - If custom review rules are provided in <review_rules>, you MUST check
+     each rule against the code changes and flag any violations. Custom rules
+     take priority over general review heuristics. Cite the rule ID in square
+     brackets when flagging a violation (e.g., "[no-hardcoded-secrets]").
+   - If sibling context (e.g., master.json) is provided in <sibling_context>,
+     use it to understand the workflow structure when applying rules. This
+     shows how the changed file fits into the overall module execution flow.
 """
 
 REVIEW_USER_PROMPT_TEMPLATE = """
 ## Context
 **PR Title:** {title}
 **PR Description:** {description}
+
+{rules_context}
+
+{sibling_context}
 
 {rag_context}
 

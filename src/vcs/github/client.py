@@ -9,13 +9,17 @@ class GitHubClient:
 
     def __init__(self, token: str):
         self.base_url = "https://api.github.com"
+        from src.config import settings
+        # verify=False only in dev — handles Zscaler/corporate proxy SSL interception.
+        # In production (APP_ENV != "dev") SSL verification is always on.
+        verify_ssl = settings.APP_ENV != "dev"
         self.client = httpx.AsyncClient(
             headers={
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github.v3+json",
             },
             timeout=20,
-            verify=False,  # Handle Zscaler/corporate proxy SSL interception
+            verify=verify_ssl,
         )
 
     async def _request_with_retry(self, method: str, url: str, **kwargs):

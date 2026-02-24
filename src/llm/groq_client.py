@@ -7,9 +7,10 @@ from src.review.prompts import REVIEW_SYSTEM_PROMPT, REVIEW_USER_PROMPT_TEMPLATE
 
 class GroqClient(LLMProvider):
     def __init__(self):
-        # Use custom httpx client to handle Zscaler/corporate proxy SSL interception.
-        # The proxy replaces TLS certs with its own CA which isn't in Python's certifi bundle.
-        http_client = httpx.AsyncClient(verify=False)
+        # verify=False only in dev — handles Zscaler/corporate proxy SSL interception.
+        # In production (APP_ENV != "dev") SSL verification is always on.
+        verify_ssl = settings.APP_ENV != "dev"
+        http_client = httpx.AsyncClient(verify=verify_ssl)
         self.client = AsyncOpenAI(
             base_url="https://api.groq.com/openai/v1",
             api_key=settings.GROQ_API_KEY,
@@ -23,6 +24,8 @@ class GroqClient(LLMProvider):
             title=metadata.get("title", "Unknown PR"),
             description=metadata.get("description", "No description provided"),
             filename=metadata.get("filename", "unknown.py"),
+            rules_context=metadata.get("rules_context", ""),
+            sibling_context=metadata.get("sibling_context", ""),
             rag_context=metadata.get("rag_context", ""),
             code_changes=content
         )

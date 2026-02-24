@@ -7,6 +7,7 @@ from src.review.schemas import ReviewRequest
 from src.review import crud as review_crud
 from src.database import AsyncSessionLocal
 from src.config import settings
+from src.rules.loader import parse_rules_yaml
 
 
 async def get_github_client(owner: str, repo: str) -> GitHubClient:
@@ -52,6 +53,26 @@ async def process_pr_event(pr_info: PRInfo):
                 print(f"[GitHub] Commit already reviewed. Skipping PR #{pr_info.number}.")
                 return
 
+            # Step 3: Fetch custom rules (once per PR, not per file)
+            # Try PR's head first (catches rules added in this PR or its base),
+            # then fall back to the repo's default branch.
+            parsed_rules = []
+            for rules_ref in [pr_info.head_sha, "main"]:
+                try:
+                    rules_content = await client.get_file_content_by_path(
+                        pr_info.owner, pr_info.repo_name,
+                        ".reviewbot/rules.yaml", ref=rules_ref
+                    )
+                    parsed_rules = parse_rules_yaml(rules_content)
+                    if parsed_rules:
+                        ref_label = "PR head" if rules_ref == pr_info.head_sha else "main"
+                        print(f"[GitHub] Loaded {len(parsed_rules)} custom rules from .reviewbot/rules.yaml ({ref_label})")
+                        break
+                except Exception:
+                    continue
+            if not parsed_rules:
+                print("[GitHub] No .reviewbot/rules.yaml found — skipping custom rules")
+
             files = await client.get_pr_files(pr_info.owner, pr_info.repo_name, pr_info.number)
 
             # Fetch existing comments to avoid duplicates across commits
@@ -80,8 +101,16 @@ async def process_pr_event(pr_info: PRInfo):
                     diff=f.patch,
                 )
 
-                # Pass db_repo_id so RAGAnalyzer can retrieve codebase context
-                comments = await run_review_pipeline(request, repo_id=db_repo_id)
+                # Pass db_repo_id for RAG, parsed_rules + VCS context for Rules
+                comments = await run_review_pipeline(
+                    request,
+                    repo_id=db_repo_id,
+                    parsed_rules=parsed_rules,
+                    vcs_client=client,
+                    owner=pr_info.owner,
+                    repo_name=pr_info.repo_name,
+                    head_sha=pr_info.head_sha,
+                )
 
                 await persist_review_results(
                     db=db,
