@@ -127,9 +127,15 @@ class RAGAnalyzer:
             return []  # RAG doesn't produce comments
 
         except Exception as e:
-            print(f"[RAGAnalyzer] Error during retrieval: {e}")
-            import traceback
-            traceback.print_exc()
+            # Compact error logging — avoid full stack traces for known issues
+            # (e.g., Ollama not running, connection refused)
+            err_str = str(e)
+            if "ConnectError" in type(e).__name__ or "Connection refused" in err_str:
+                print(f"[RAGAnalyzer] Embedding service unavailable — skipping RAG context")
+            else:
+                print(f"[RAGAnalyzer] Error during retrieval: {e}")
+                import traceback
+                traceback.print_exc()
             metadata["rag_context"] = ""
             return []  # Graceful failure — LLM still works without context
 
